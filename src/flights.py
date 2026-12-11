@@ -42,3 +42,75 @@ def search_flights(origin, destination, travel_date):
     matching_flights.sort(key=lambda flight: flight["price_inr"])
 
     return matching_flights
+
+
+import os
+
+import requests
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+def search_live_flights(origin, destination, travel_date):
+    api_key = os.getenv("IGNAV_API_KEY")
+
+    if not api_key:
+        raise ValueError("IGNAV_API_KEY is missing from the .env file.")
+
+    response = requests.post(
+        "https://ignav.com/api/fares/one-way",
+        headers={"X-Api-Key": api_key},
+        json={
+            "origin": origin.strip().upper(),
+            "destination": destination.strip().upper(),
+            "departure_date": travel_date,
+            "market": "IN",
+        },
+        timeout=30,
+    )
+
+    response.raise_for_status()
+    data = response.json()
+
+    flights = []
+
+    for itinerary in data.get("itineraries", []):
+        outbound = itinerary.get("outbound", {})
+        segments = outbound.get("segments", [])
+
+        if not segments:
+            continue
+
+        flights.append(
+            {
+                "airline": outbound.get("carrier", "Unknown airline"),
+                "departure": segments[0]["departure_time_local"].split("T")[1][:5],
+                "arrival": segments[-1]["arrival_time_local"].split("T")[1][:5],
+                "price": itinerary["price"]["amount"],
+                "currency": itinerary["price"]["currency"],
+                "duration_minutes": outbound.get("duration_minutes"),
+                "stops": len(segments) - 1,
+                "ignav_id": itinerary["ignav_id"],
+            }
+        )
+
+    return flights
+
+
+def search_airports(query):
+    api_key = os.getenv("IGNAV_API_KEY")
+
+    if not api_key:
+        raise ValueError("IGNAV_API_KEY is missing from the .env file.")
+
+    response = requests.get(
+        "https://ignav.com/api/airports",
+        headers={"X-Api-Key": api_key},
+        params={"q": query, "limit": 5},
+        timeout=30,
+    )
+
+    response.raise_for_status()
+    return response.json()
